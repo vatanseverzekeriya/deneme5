@@ -1,0 +1,11 @@
+opencv-python==4.8.1.78
+pytube==15.0.0
+streamlink==6.5.1
+easyocr==1.7.1
+pillow==10.1.0
+numpy==1.24.3
+ccxt==4.2.0
+python-dotenv==1.0.0
+requests==2.31.0
+colorama==0.4.6
+schedule==1.2.0
