@@ -93,6 +93,14 @@ SIGNAL_REGION_TOP=0.0
 SIGNAL_REGION_BOTTOM=0.3
 SIGNAL_REGION_LEFT=0.7
 SIGNAL_REGION_RIGHT=1.0
+
+# Video Timer Ayarları (Mum kapanış sayacı)
+USE_VIDEO_TIMER=true  # true: videodan sayaç oku, false: internal timer
+TIMER_CONFIDENCE_THRESHOLD=0.5
+TIMER_REGION_TOP=0.0
+TIMER_REGION_BOTTOM=0.2
+TIMER_REGION_LEFT=0.0
+TIMER_REGION_RIGHT=0.3
 ```
 
 ## 🎯 Kullanım
@@ -117,6 +125,41 @@ Test sonrası canlı moda geçiş:
 
 ```env
 TRADING_MODE=live
+```
+
+## ⏱️ Video Timer (Mum Kapanış Sayacı)
+
+Videoda zaten mum kapanışına kalan süre gösteriliyorsa (örn: 4:59, 4:58... gibi geri sayım), bot doğrudan videodan bu sayacı okuyabilir:
+
+```env
+USE_VIDEO_TIMER=true
+```
+
+### Timer Bölgesi Ayarlama
+
+Videodan sayacın nerede olduğunu belirtin:
+
+```env
+# Üst sol köşe (çoğu videoda)
+TIMER_REGION_TOP=0.0
+TIMER_REGION_BOTTOM=0.2
+TIMER_REGION_LEFT=0.0
+TIMER_REGION_RIGHT=0.3
+
+# Üst orta
+TIMER_REGION_TOP=0.0
+TIMER_REGION_BOTTOM=0.15
+TIMER_REGION_LEFT=0.4
+TIMER_REGION_RIGHT=0.6
+```
+
+### Internal Timer Kullanımı
+
+Eğer videoda sayaç yoksa, internal timer kullanın:
+
+```env
+USE_VIDEO_TIMER=false
+TIMEFRAME=5m  # Mum periyodu
 ```
 
 ## 📊 Sinyal Tespit Bölgesi Ayarlama
@@ -166,23 +209,40 @@ deneme5/
 ├── config.py                  # Yapılandırma yönetimi
 ├── logger_config.py           # Loglama yapılandırması
 ├── youtube_stream_capture.py  # YouTube stream yakalama
-├── signal_detector.py         # OCR sinyal tespiti
+├── signal_detector.py         # OCR sinyal tespiti (LONG/SHORT/TP)
+├── timer_detector.py          # OCR video timer tespiti (yeni!)
 ├── okx_trader.py             # OKX trading API
-├── candle_timer.py           # Mum kapanış zamanlaması
+├── candle_timer.py           # Internal mum kapanış zamanlaması
 ├── requirements.txt          # Python bağımlılıkları
 ├── .env                      # Yapılandırma (GİZLİ)
 ├── .env.example             # Örnek yapılandırma
-└── README.md                # Bu dosya
+├── README.md                # Bu dosya
+└── USAGE_GUIDE.md           # Detaylı kullanım kılavuzu
 ```
 
 ## 🔍 Detaylı Çalışma Mantığı
 
+### Video Timer Modu (Önerilen)
+
 1. **Stream Yakalama**: YouTube canlı yayını streamlink ile yakalanır
 2. **Frame İşleme**: Her 2. frame işlenir (performans için)
-3. **Sinyal Tespiti**: Mum kapanışına 10 saniye kala OCR ile sinyal aranır
-4. **Zaman Senkronizasyonu**: Tam mum kapanışı beklenir
-5. **İşlem Gerçekleştirme**: OKX API ile otomatik işlem yapılır
-6. **Pozisyon Yönetimi**: Yeni sinyal geldiğinde eski pozisyon kapatılır
+3. **Timer Okuma**: Video içindeki geri sayım OCR ile okunur (örn: 4:37, 4:36...)
+4. **Sinyal Tespiti**: Geri sayım 10 saniye altına indiğinde OCR ile sinyal aranır
+5. **Senkronizasyon**: Geri sayım 0:00'a ulaşana kadar beklenir
+6. **İşlem Gerçekleştirme**: Tam mum kapanışında OKX API ile işlem yapılır
+7. **Pozisyon Yönetimi**: Yeni sinyal geldiğinde eski pozisyon kapatılır
+
+### Internal Timer Modu
+
+1. **Stream Yakalama**: YouTube canlı yayını streamlink ile yakalanır
+2. **Frame İşleme**: Her 2. frame işlenir (performans için)
+3. **Internal Timer**: Sistem saatine göre mum kapanışı hesaplanır
+4. **Sinyal Tespiti**: Mum kapanışına 10 saniye kala OCR ile sinyal aranır
+5. **Zaman Senkronizasyonu**: Hesaplanan mum kapanış zamanı beklenir
+6. **İşlem Gerçekleştirme**: OKX API ile otomatik işlem yapılır
+7. **Pozisyon Yönetimi**: Yeni sinyal geldiğinde eski pozisyon kapatılır
+
+**Not**: Video timer modu daha doğrudur çünkü videonun zamanlaması ile birebir senkronizedir.
 
 ## ⚠️ Önemli Notlar
 
@@ -205,13 +265,21 @@ LOG_LEVEL=DEBUG
 
 ### OCR Debug
 
-Sinyal tespit bölgesini görmek için `signal_detector.py` içinde:
+**Sinyal tespit** bölgesini görmek için `main.py` içinde:
 
 ```python
 signal, confidence = signal_detector.detect_signal(frame, save_debug=True)
 ```
 
 Bu `debug_roi.jpg` ve `debug_processed.jpg` dosyalarını oluşturur.
+
+**Timer tespit** bölgesini görmek için `main.py` içinde:
+
+```python
+seconds_remaining, timer_confidence = timer_detector.detect_countdown(frame, save_debug=True)
+```
+
+Bu `debug_timer_roi.jpg` ve `debug_timer_processed.jpg` dosyalarını oluşturur.
 
 ### Stream Bağlantı Sorunları
 

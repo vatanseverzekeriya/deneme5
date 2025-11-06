@@ -29,6 +29,14 @@ class Config:
     SIGNAL_REGION_LEFT = float(os.getenv('SIGNAL_REGION_LEFT', '0.7'))
     SIGNAL_REGION_RIGHT = float(os.getenv('SIGNAL_REGION_RIGHT', '1.0'))
 
+    # Timer Detection Configuration
+    USE_VIDEO_TIMER = os.getenv('USE_VIDEO_TIMER', 'true').lower() == 'true'
+    TIMER_CONFIDENCE_THRESHOLD = float(os.getenv('TIMER_CONFIDENCE_THRESHOLD', '0.5'))
+    TIMER_REGION_TOP = float(os.getenv('TIMER_REGION_TOP', '0.0'))
+    TIMER_REGION_BOTTOM = float(os.getenv('TIMER_REGION_BOTTOM', '0.2'))
+    TIMER_REGION_LEFT = float(os.getenv('TIMER_REGION_LEFT', '0.0'))
+    TIMER_REGION_RIGHT = float(os.getenv('TIMER_REGION_RIGHT', '0.3'))
+
     # Logging
     LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO')
 

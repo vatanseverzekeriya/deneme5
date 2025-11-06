@@ -16,6 +16,7 @@ from youtube_stream_capture import YouTubeStreamCapture
 from signal_detector import SignalDetector, SignalType
 from okx_trader import OKXTrader
 from candle_timer import CandleTimer
+from timer_detector import TimerDetector
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +74,7 @@ def main():
     logger.info(f"Timeframe: {Config.TIMEFRAME}")
     logger.info(f"Leverage: {Config.LEVERAGE}x")
     logger.info(f"Position Size: {Config.POSITION_SIZE}")
+    logger.info(f"Timer Source: {'Video Countdown' if Config.USE_VIDEO_TIMER else 'Internal Timer'}")
 
     # Initialize components
     logger.info("Initializing components...")
@@ -99,8 +101,24 @@ def main():
             leverage=Config.LEVERAGE
         )
 
-        # Initialize candle timer
-        candle_timer = CandleTimer(Config.TIMEFRAME)
+        # Initialize timer (video countdown or internal)
+        timer_detector = None
+        candle_timer = None
+
+        if Config.USE_VIDEO_TIMER:
+            # Use video countdown timer
+            timer_detector = TimerDetector(
+                confidence_threshold=Config.TIMER_CONFIDENCE_THRESHOLD,
+                region_top=Config.TIMER_REGION_TOP,
+                region_bottom=Config.TIMER_REGION_BOTTOM,
+                region_left=Config.TIMER_REGION_LEFT,
+                region_right=Config.TIMER_REGION_RIGHT
+            )
+            logger.info("Using video countdown for timing")
+        else:
+            # Use internal candle timer
+            candle_timer = CandleTimer(Config.TIMEFRAME)
+            logger.info("Using internal timer for timing")
 
         logger.info("All components initialized successfully")
 
@@ -161,12 +179,39 @@ def main():
                 continue
             frame_skip = 0
 
-            # Check if we're near candle close
-            if not candle_timer.is_candle_closing(threshold_seconds=10):
-                # Only log every 100 frames to reduce spam
+            # Determine if candle is closing based on timer source
+            is_closing = False
+            seconds_remaining = None
+
+            if Config.USE_VIDEO_TIMER:
+                # Use video countdown timer
+                seconds_remaining, timer_confidence = timer_detector.detect_countdown(frame, save_debug=False)
+
+                if seconds_remaining is not None:
+                    is_closing = timer_detector.is_candle_closing(seconds_remaining, threshold=10)
+
+                    # Log timer status every 100 frames
+                    if frames_processed % 100 == 0:
+                        time_str = timer_detector.format_time(seconds_remaining)
+                        logger.debug(f"Video countdown: {time_str} (Confidence: {timer_confidence:.2f})")
+                else:
+                    # Couldn't read timer from video, try next frame
+                    if frames_processed % 50 == 0:
+                        logger.debug("Waiting for video countdown detection...")
+                    time.sleep(0.1)
+                    continue
+            else:
+                # Use internal candle timer
+                is_closing = candle_timer.is_candle_closing(threshold_seconds=10)
+                seconds_remaining = candle_timer.seconds_until_candle_close()
+
+                # Log every 100 frames
                 if frames_processed % 100 == 0:
                     info = candle_timer.get_candle_info()
-                    logger.debug(f"Waiting for candle close... {info['seconds_until_close']}s remaining")
+                    logger.debug(f"Internal timer: {info['seconds_until_close']}s remaining")
+
+            # Check if we're near candle close
+            if not is_closing:
                 time.sleep(0.1)
                 continue
 
@@ -180,10 +225,31 @@ def main():
                     logger.info(f"{Fore.CYAN}NEW SIGNAL DETECTED: {signal.value} (Confidence: {confidence:.2%}){Style.RESET_ALL}")
 
                     # Wait for exact candle close
-                    seconds_left = candle_timer.seconds_until_candle_close()
-                    if seconds_left > 0:
-                        logger.info(f"Waiting {seconds_left}s for candle close before executing trade...")
-                        time.sleep(seconds_left)
+                    if Config.USE_VIDEO_TIMER:
+                        # Wait for video countdown to reach 0
+                        if seconds_remaining and seconds_remaining > 0:
+                            time_str = timer_detector.format_time(seconds_remaining)
+                            logger.info(f"Waiting for video countdown ({time_str}) before executing trade...")
+
+                            # Keep checking countdown until it's 0
+                            while seconds_remaining and seconds_remaining > 2:
+                                time.sleep(0.5)
+                                temp_frame = stream_capture.read_frame()
+                                if temp_frame is not None:
+                                    seconds_remaining, _ = timer_detector.detect_countdown(temp_frame)
+                                    if seconds_remaining is not None and seconds_remaining % 5 == 0:
+                                        time_str = timer_detector.format_time(seconds_remaining)
+                                        logger.info(f"Countdown: {time_str}")
+
+                            # Final wait
+                            if seconds_remaining and seconds_remaining > 0:
+                                time.sleep(seconds_remaining)
+                    else:
+                        # Use internal timer
+                        seconds_left = candle_timer.seconds_until_candle_close()
+                        if seconds_left > 0:
+                            logger.info(f"Waiting {seconds_left}s for candle close before executing trade...")
+                            time.sleep(seconds_left)
 
                     # Execute trade based on signal
                     if signal == SignalType.LONG:
